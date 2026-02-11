@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+  <meta charset="UTF-8" />
+  <title>mahi</title>
+
+  <link href="https://cdn.fontcdn.ir/Font/Persian/Shabnam/Shabnam.css" rel="stylesheet">
+
+  <style>
+    body {
+      font-family: 'Shabnam', sans-serif;
+      direction: rtl;
+      background: #020617;
+      color: #e5e7eb;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+    }
+    #login, #chat {
+      width: 100%;
+      max-width: 650px;
+      background: #0f172a;
+      padding: 16px;
+      border-radius: 8px;
+      margin-top: 20px;
+      box-shadow: 0 0 20px rgba(15,23,42,0.8);
+    }
+    h2, h3 {
+      margin-top: 0;
+      text-align: center;
+    }
+    label {
+      font-size: 14px;
+    }
+    input {
+      padding: 6px 8px;
+      border-radius: 4px;
+      border: 1px solid #1f2937;
+      background: #020617;
+      color: #e5e7eb;
+    }
+    input:focus {
+      outline: none;
+      border-color: #f97316;
+    }
+    button {
+      cursor: pointer;
+      padding: 6px 10px;
+      border-radius: 4px;
+      border: none;
+      background: #f97316;
+      color: #0f172a;
+      font-weight: bold;
+      margin-right: 4px;
+    }
+    button:hover {
+      background: #fb923c;
+    }
+    #messages {
+      height: 280px;
+      overflow-y: auto;
+      border: 1px solid #1f2937;
+      padding: 8px;
+      border-radius: 6px;
+      background: #020617;
+      margin-bottom: 10px;
+    }
+    .message {
+      margin-bottom: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+    .admin {
+      background: #fbbf24;
+      color: #111827;
+      font-weight: bold;
+    }
+    .user {
+      background: #1f2937;
+    }
+    .private {
+      border: 1px dashed #f97316;
+    }
+    .system {
+      background: #4b5563;
+      font-style: italic;
+      text-align: center;
+    }
+    .sender {
+      font-size: 11px;
+      opacity: 0.8;
+      margin-bottom: 2px;
+    }
+    .crown {
+      margin-left: 4px;
+    }
+    #usersList {
+      margin-top: 10px;
+      font-size: 13px;
+    }
+    #savedBox {
+      margin-top: 12px;
+      border-top: 1px solid #1f2937;
+      padding-top: 8px;
+      font-size: 13px;
+    }
+    #savedMessages {
+      max-height: 150px;
+      overflow-y: auto;
+      border: 1px solid #1f2937;
+      padding: 6px;
+      border-radius: 6px;
+      background: #020617;
+      margin-top: 4px;
+    }
+    .saved-item {
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <h2>mahi 👑</h2>
+
+  <div id="login">
+    <h3>ورود / ساخت حساب</h3>
+    <label>نام کاربری:</label>
+    <input id="username" />
+    <br /><br />
+    <label>رمز عبور:</label>
+    <input id="password" type="password" />
+    <br /><br />
+    <button id="loginBtn">ورود / ساخت حساب</button>
+    <p id="loginStatus" style="color:#f97316;font-size:13px;"></p>
+  </div>
+
+  <div id="chat" style="display:none;">
+    <div id="me" style="margin-bottom:8px;"></div>
+
+    <div style="margin-bottom:6px;">
+      <b>روم فعلی:</b>
+      <span id="currentRoomLabel">عمومی</span>
+      <button id="joinPublicBtn">روم عمومی</button>
+      <button id="joinPrivateBtn">روم خصوصی (با رمز)</button>
+    </div>
+
+    <div id="messages"></div>
+
+    <div style="margin-top:4px;">
+      <input id="messageInput" style="width:80%;" placeholder="پیامت رو بنویس..." />
+      <button id="sendBtn">ارسال</button>
+    </div>
+
+    <div id="usersList"></div>
+
+    <div id="savedBox">
+      <b>پیام‌های ذخیره‌شده</b>
+      <div style="margin-top:4px;">
+        <input id="savedInput" style="width:70%;" placeholder="متن برای ذخیره (ادمین: بنویس «رمز»)" />
+        <button id="saveMsgBtn">ذخیره</button>
+        <button id="loadSavedBtn">نمایش</button>
+      </div>
+      <div id="savedMessages"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script>
+    // وقتی روی سرور بردی، اینو عوض کن به آی‌پی یا دامنه‌ات
+    const API_BASE = "http://localhost:3000";
+
+    let socket = null;
+    let currentUser = null;
+    let users = [];
+    let currentRoom = "public"; // "public" | "private"
+    let isBanned = false;
+
+    const loginDiv = document.getElementById("login");
+    const chatDiv = document.getElementById("chat");
+    const loginBtn = document.getElementById("loginBtn");
+    const usernameInput = document.getElementById("username");
+    const passwordInput = document.getElementById("password");
+    const loginStatus = document.getElementById("loginStatus");
+
+    const meDiv = document.getElementById("me");
+    const messagesDiv = document.getElementById("messages");
+    const messageInput = document.getElementById("messageInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const usersListDiv = document.getElementById("usersList");
+
+    const currentRoomLabel = document.getElementById("currentRoomLabel");
+    const joinPublicBtn = document.getElementById("joinPublicBtn");
+    const joinPrivateBtn = document.getElementById("joinPrivateBtn");
+
+    const savedInput = document.getElementById("savedInput");
+    const saveMsgBtn = document.getElementById("saveMsgBtn");
+    const loadSavedBtn = document.getElementById("loadSavedBtn");
+    const savedMessagesDiv = document.getElementById("savedMessages");
+
+    // ورود خودکار اگر قبلاً لاگین کرده
+    const savedUser = localStorage.getItem("user");
+    if (savedUser) {
+      currentUser = JSON.parse(savedUser);
+      loginDiv.style.display = "none";
+      chatDiv.style.display = "block";
+      meDiv.innerHTML = `وارد شدی به عنوان: <b>${currentUser.username}</b> ${
+        currentUser.role === "admin" ? '<span class="crown">👑 ادمین</span>' : ""
+      }`;
+      startSocket();
+      loadMessages();
+    }
+
+    // ورود / ساخت حساب
+    loginBtn.onclick = async () => {
+      const username = usernameInput.value.trim();
+      const password = passwordInput.value.trim();
+
+      if (!username || !password) {
+        loginStatus.textContent = "نام کاربری و رمز عبور را وارد کن.";
+        return;
+      }
+
+      try {
+        const res = await fetch(API_BASE + "/auth/auto", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        const data = await res.json();
+        if (data.error) {
+          loginStatus.textContent = data.error;
+          return;
+        }
+
+        currentUser = data;
+        localStorage.setItem("user", JSON.stringify(currentUser));
+
+        loginStatus.textContent = "";
+        loginDiv.style.display = "none";
+        chatDiv.style.display = "block";
+
+        meDiv.innerHTML = `وارد شدی به عنوان: <b>${currentUser.username}</b> ${
+          currentUser.role === "admin" ? '<span class="crown">👑 ادمین</span>' : ""
+        }`;
+
+        startSocket();
+        loadMessages();
+      } catch (err) {
+        console.error(err);
+        loginStatus.textContent = "خطا در ارتباط با سرور.";
+      }
+    };
+
+    function startSocket() {
+      socket = io(API_BASE);
+
+      socket.on("connect", () => {
+        socket.emit("join", currentUser);
+      });
+
+      socket.on("new_message", (msg) => {
+        addMessage(msg);
+      });
+
+      socket.on("user_joined", (user) => {
+        if (!users.find((u) => u.id === user.id)) {
+          users.push(user);
+          renderUsers();
+        }
+      });
+
+      socket.on("user_deleted", ({ userId }) => {
+        users = users.filter((u) => u.id !== userId);
+        renderUsers();
+        addSystemMessage("یک کاربر توسط ادمین حذف شد.");
+      });
+
+      socket.on("system_message", (text) => {
+        addSystemMessage(text);
+      });
+
+      socket.on("banned", (text) => {
+        isBanned = true;
+        addSystemMessage(text || "شما بن شده‌اید.");
+        alert(text || "شما بن شده‌اید.");
+      });
+    }
+
+    async function loadMessages() {
+      const res = await fetch(API_BASE + "/messages");
+      const data = await res.json();
+      messagesDiv.innerHTML = "";
+      data.forEach(addMessage);
+    }
+
+    function addSystemMessage(text) {
+      const div = document.createElement("div");
+      div.classList.add("message", "system");
+      div.textContent = text;
+      messagesDiv.appendChild(div);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    function addMessage(msg) {
+      if (msg.room !== currentRoom) return;
+
+      const div = document.createElement("div");
+      div.classList.add("message");
+
+      if (msg.senderRole === "admin") {
+        div.classList.add("admin");
+      } else if (msg.senderRole === "system") {
+        div.classList.add("system");
+      } else {
+        div.classList.add("user");
+      }
+
+      if (msg.room === "private") {
+        div.classList.add("private");
+      }
+
+      const sender = document.createElement("div");
+      sender.classList.add("sender");
+
+      let name = msg.senderName || "سیستم";
+      if (msg.senderRole === "admin") {
+        name += " 👑";
+      }
+
+      if (msg.senderRole !== "system") {
+        sender.textContent = name + (msg.room === "private" ? " (روم خصوصی)" : "");
+      }
+
+      const text = document.createElement("div");
+      text.textContent = msg.text;
+
+      if (msg.senderRole !== "system") {
+        div.appendChild(sender);
+      }
+      div.appendChild(text);
+
+      messagesDiv.appendChild(div);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    sendBtn.onclick = () => {
+      if (isBanned) {
+        alert("شما بن شده‌اید و نمی‌توانید پیام بدهید.");
+        return;
+      }
+      const text = messageInput.value.trim();
+      if (!text || !socket) return;
+      socket.emit("send_message", { text, room: currentRoom });
+      messageInput.value = "";
+    };
+
+    messageInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendBtn.click();
+    });
+
+    function renderUsers() {
+      usersListDiv.innerHTML = "<b>کاربران حاضر (تقریبی):</b><br/>";
+      users.forEach((u) => {
+        const line = document.createElement("div");
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = u.username + (u.role === "admin" ? " 👑" : "");
+        nameSpan.style.marginLeft = "8px";
+
+        line.appendChild(nameSpan);
+
+        if (currentUser && currentUser.role === "admin" && u.id !== currentUser.id) {
+          const delBtn = document.createElement("button");
+          delBtn.textContent = "حذف";
+          delBtn.style.marginRight = "4px";
+          delBtn.onclick = () => deleteUser(u.id);
+          line.insertBefore(delBtn, nameSpan);
+        }
+
+        usersListDiv.appendChild(line);
+      });
+    }
+
+    async function deleteUser(userId) {
+      if (!currentUser || currentUser.role !== "admin") return;
+      if (!confirm("مطمئنی می‌خوای این کاربر رو حذف کنی؟")) return;
+
+      await fetch(API_BASE + "/users/" + userId + "?adminId=" + currentUser.id, {
+        method: "DELETE",
+      });
+    }
+
+    // تغییر روم عمومی
+    joinPublicBtn.onclick = () => {
+      currentRoom = "public";
+      currentRoomLabel.textContent = "عمومی";
+      messagesDiv.innerHTML = "";
+      loadMessages();
+    };
+
+    // ورود به روم خصوصی با ذخیره رمز
+    joinPrivateBtn.onclick = async () => {
+      const savedPass = localStorage.getItem("privateRoomPass");
+      if (savedPass) {
+        // اول با رمز ذخیره‌شده تست کن
+        const ok = await checkPrivatePassword(savedPass);
+        if (ok) {
+          currentRoom = "private";
+          currentRoomLabel.textContent = "خصوصی";
+          messagesDiv.innerHTML = "";
+          loadMessages();
+          return;
+        } else {
+          localStorage.removeItem("privateRoomPass");
+        }
+      }
+
+      const pwd = prompt("رمز روم خصوصی را وارد کن:");
+      if (!pwd) return;
+
+      const ok = await checkPrivatePassword(pwd);
+      if (ok) {
+        localStorage.setItem("privateRoomPass", pwd);
+        currentRoom = "private";
+        currentRoomLabel.textContent = "خصوصی";
+        messagesDiv.innerHTML = "";
+        loadMessages();
+      }
+    };
+
+    async function checkPrivatePassword(pwd) {
+      try {
+        const res = await fetch(API_BASE + "/room/private", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pwd }),
+        });
+        const data = await res.json();
+        if (!data.access) {
+          alert(data.error || "دسترسی رد شد.");
+          return false;
+        }
+        return true;
+      } catch (e) {
+        alert("خطا در ارتباط با سرور.");
+        return false;
+      }
+    }
+
+    // پیام‌های ذخیره‌شده
+    saveMsgBtn.onclick = async () => {
+      const text = savedInput.value.trim();
+      if (!text || !currentUser) return;
+
+      await fetch(API_BASE + "/saved/add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: currentUser.id, text }),
+      });
+
+      savedInput.value = "";
+      loadSaved();
+    };
+
+    loadSavedBtn.onclick = () => {
+      loadSaved();
+    };
+
+    async function loadSaved() {
+      if (!currentUser) return;
+      const res = await fetch(API_BASE + "/saved/" + currentUser.id);
+      const data = await res.json();
+      savedMessagesDiv.innerHTML = "";
+      data.forEach((m) => {
+        const d = document.createElement("div");
+        d.classList.add("saved-item");
+        d.textContent = m.text;
+        savedMessagesDiv.appendChild(d);
+      });
+    }
+  </script>
+</body>
+</html>
